@@ -12,6 +12,23 @@ import { notify, preparePrivateDirectory, recordEvent, repositoryRoot } from './
 const maximumSleepMilliseconds = 2_000_000_000;
 const retryMilliseconds = 6 * 60 * 60 * 1_000;
 const slowRetryMilliseconds = 24 * 60 * 60 * 1_000;
+// How long before the renewal is due the preflight starts. Slack only allows renewing
+// an invite after it has expired, so the renewal itself cannot move earlier; the
+// preflight is what buys time to fix a broken browser or a signed-out session.
+export const preflightLeadMilliseconds = 3 * 24 * 60 * 60 * 1_000;
+
+// True when the renewal is close enough that the preflight should run now.
+export function preflightIsDue(remainingMilliseconds) {
+  return remainingMilliseconds > 0 && remainingMilliseconds <= preflightLeadMilliseconds;
+}
+
+// Turn an error into the fixed, log-safe status code format the event log uses.
+function eventCode(error, fallback) {
+  return (error.message || fallback)
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '') || fallback;
+}
 
 export function millisecondsUntilDue(expiresAt, now = new Date()) {
   return Math.max(0, renewalDueAt(expiresAt).getTime() - now.getTime());
@@ -21,15 +38,39 @@ function sleep(milliseconds) {
   return new Promise((resolve) => setTimeout(resolve, milliseconds));
 }
 
-export async function schedulerLoop(runRefresh) {
+export async function schedulerLoop(runRefresh, runPreflight) {
   let consecutiveFailures = 0;
   for (;;) {
     try {
       const current = await readProductionConfig();
       let remaining = millisecondsUntilDue(current.expiresAt);
 
+      // Becomes true once a preflight has passed for this invite, so it runs once per cycle.
+      let preflightPassed = !runPreflight;
       while (remaining > 0) {
-        await sleep(Math.min(remaining, maximumSleepMilliseconds));
+        if (!preflightPassed && preflightIsDue(remaining)) {
+          try {
+            await runPreflight();
+            preflightPassed = true;
+            await recordEvent('PREFLIGHT_OK');
+          } catch (error) {
+            // Renewal would fail. Say so now, while the invite still works, and try again in six hours.
+            const code = `PREFLIGHT_${eventCode(error, 'FAILED')}`;
+            await recordEvent(code);
+            await notify(
+              'Slack invite renewal will fail',
+              `${code}. Fix before the invite expires: npm run login in slack-invite-refresh.`,
+            );
+          }
+        }
+        // Sleep until the preflight window opens, then in six-hour steps until it passes, then until due.
+        const untilPreflight = remaining - preflightLeadMilliseconds;
+        const nap = preflightPassed
+          ? remaining
+          : untilPreflight > 0
+            ? untilPreflight
+            : Math.min(remaining, retryMilliseconds);
+        await sleep(Math.min(nap, maximumSleepMilliseconds));
         remaining = millisecondsUntilDue(current.expiresAt);
       }
 
@@ -37,10 +78,7 @@ export async function schedulerLoop(runRefresh) {
       consecutiveFailures = 0;
     } catch (error) {
       consecutiveFailures += 1;
-      const code = (error.message || 'REFRESH_FAILED')
-        .toUpperCase()
-        .replace(/[^A-Z0-9]+/g, '_')
-        .replace(/^_+|_+$/g, '') || 'REFRESH_FAILED';
+      const code = eventCode(error, 'REFRESH_FAILED');
       await recordEvent(code);
       await notify(
         'Slack invite refresh failed',

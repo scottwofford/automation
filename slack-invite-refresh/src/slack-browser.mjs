@@ -52,6 +52,27 @@ function allowedSlackLocation(url) {
   );
 }
 
+// Preflight: prove, days before the invite expires, that renewal will be able to run.
+// It opens the same admin page the renewal uses and checks that the "Invite Links"
+// tab is there. A missing browser throws at launch; a signed-out Slack session shows
+// a sign-in page with no tab. It clicks nothing and changes nothing in Slack.
+export async function preflight() {
+  const context = await launchProfile();
+  try {
+    const page = await openAdminPage(context);
+    await page.waitForTimeout(4_000);
+    if (!allowedSlackLocation(page.url())) {
+      throw new Error('UNEXPECTED_SLACK_REDIRECT');
+    }
+    const tab = page.getByRole('tab', { name: 'Invite Links' });
+    if ((await tab.count()) !== 1) {
+      throw new Error('SLACK_SESSION_SIGNED_OUT');
+    }
+  } finally {
+    await context.close();
+  }
+}
+
 export async function observeInviteControls() {
   const context = await launchProfile();
   const page = await openAdminPage(context);

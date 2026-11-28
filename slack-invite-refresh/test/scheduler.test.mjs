@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { launchAgentPlist, millisecondsUntilDue } from '../src/scheduler.mjs';
+import {
+  launchAgentPlist,
+  millisecondsUntilDue,
+  preflightIsDue,
+  preflightLeadMilliseconds,
+} from '../src/scheduler.mjs';
 
 test('scheduler waits until one minute after expiry', () => {
   const now = new Date('2026-09-28T23:14:56Z');
@@ -15,4 +20,11 @@ test('launch agent stays alive without a daily interval', () => {
   });
   assert.match(plist, /<key>KeepAlive<\/key>/);
   assert.doesNotMatch(plist, /StartInterval|StartCalendarInterval/);
+});
+
+test('preflight runs only inside the three days before renewal is due', () => {
+  assert.equal(preflightIsDue(preflightLeadMilliseconds + 1), false);
+  assert.equal(preflightIsDue(preflightLeadMilliseconds), true);
+  assert.equal(preflightIsDue(60_000), true);
+  assert.equal(preflightIsDue(0), false);
 });

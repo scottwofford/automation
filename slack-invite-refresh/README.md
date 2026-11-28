@@ -42,6 +42,8 @@ Install the agent after Slack login:
 npm run install-agent
 ```
 
+The scheduler also runs a preflight three days before the invite expires (and every six hours after that until it passes): it starts the browser and confirms the dedicated profile is still signed in to Slack. A failure shows a macOS notification and a `PREFLIGHT_...` line in the event log while the invite still works. Run it by hand with `npm run preflight`.
+
 ## Manual checks
 
 ```bash
