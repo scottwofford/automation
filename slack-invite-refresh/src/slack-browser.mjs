@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
-import { chromium } from 'playwright';
 import {
+  browsersDirectory,
   profileDirectory,
   slackAdminUrl,
   workspaceSlug,
@@ -11,6 +11,11 @@ async function launchProfile() {
   await preparePrivateDirectory();
   await fs.mkdir(profileDirectory, { recursive: true, mode: 0o700 });
   await fs.chmod(profileDirectory, 0o700);
+
+  // Point Playwright at this job's own Chromium before loading it; Playwright reads
+  // this setting once, at load time.
+  process.env.PLAYWRIGHT_BROWSERS_PATH = browsersDirectory;
+  const { chromium } = await import('playwright');
 
   return chromium.launchPersistentContext(profileDirectory, {
     headless: false,
@@ -54,21 +59,13 @@ function allowedSlackLocation(url) {
 
 export async function observeInviteControls() {
   const context = await launchProfile();
-  const page = await openAdminPage(context);
-  await page.waitForTimeout(4_000);
-
-  if (!allowedSlackLocation(page.url())) {
+  let page;
+  try {
+    page = await openInviteLinks(context);
+  } catch (error) {
     await context.close();
-    throw new Error('UNEXPECTED_SLACK_REDIRECT');
+    throw error;
   }
-
-  const inviteLinksTab = page.getByRole('tab', { name: 'Invite Links' });
-  if ((await inviteLinksTab.count()) !== 1) {
-    await context.close();
-    throw new Error('INVITE_LINKS_TAB_NOT_UNIQUE');
-  }
-  await inviteLinksTab.click();
-  await page.waitForTimeout(2_000);
 
   const controls = await page
     .locator('button, a, [role="tab"]')
@@ -129,6 +126,17 @@ async function openInviteLinks(context) {
   await tab.click();
   await page.waitForTimeout(2_000);
   return page;
+}
+
+// Opens the Slack admin page and closes it again. Throws when the browser cannot start
+// or when Slack shows a sign-in page (no "Invite Links" tab). Clicks nothing that changes Slack.
+export async function checkSignedIn() {
+  const context = await launchProfile();
+  try {
+    await openInviteLinks(context);
+  } finally {
+    await context.close();
+  }
 }
 
 export async function createOrExtendInvite(current) {

@@ -12,10 +12,15 @@ export async function acquireLock() {
   try {
     await fs.mkdir(lockDirectory, { mode: 0o700 });
   } catch (error) {
-    if (error.code === 'EEXIST') {
+    if (error.code !== 'EEXIST') throw error;
+    // A refresh takes minutes. A lock older than an hour was left by a run that was
+    // killed (restart, logout), so clear it; otherwise every later run would refuse to start.
+    const { mtimeMs } = await fs.stat(lockDirectory);
+    if (Date.now() - mtimeMs < 60 * 60 * 1_000) {
       throw new Error('REFRESH_ALREADY_RUNNING');
     }
-    throw error;
+    await fs.rm(lockDirectory, { recursive: true, force: true });
+    await fs.mkdir(lockDirectory, { mode: 0o700 });
   }
 
   return async () => {
@@ -51,17 +56,6 @@ export async function recordEvent(code) {
     mode: 0o600,
   });
   await fs.chmod(logFile, 0o600);
-}
-
-export async function notify(title, message) {
-  const { spawn } = await import('node:child_process');
-  const escapeAppleScript = (value) =>
-    value.replaceAll('\\', '\\\\').replaceAll('"', '\\"');
-  const script = `display notification "${escapeAppleScript(message)}" with title "${escapeAppleScript(title)}"`;
-  const child = spawn('/usr/bin/osascript', ['-e', script], {
-    stdio: 'ignore',
-  });
-  child.unref();
 }
 
 export function repositoryRoot() {

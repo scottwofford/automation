@@ -259,7 +259,7 @@ export async function publishCandidate(candidate) {
           'Automated renewal of the Seattle AI Safety Slack invitation.',
           '',
           '- Public Slack metadata confirms the invitation is active.',
-          '- The expiry is 20 to 31 days away.',
+          '- The expiry is 20 to 35 days away.',
           '- Only `site/slack/invite.json` changed.',
         ].join('\n'),
       }),

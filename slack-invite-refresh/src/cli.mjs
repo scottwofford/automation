@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 import { check, refresh } from './refresh.mjs';
-import { installLaunchAgent, schedulerLoop } from './scheduler.mjs';
+import { installLaunchAgent, scheduledRun } from './scheduler.mjs';
 import {
+  checkSignedIn,
   login,
   observeInviteControls,
 } from './slack-browser.mjs';
@@ -26,8 +27,8 @@ try {
     case 'run':
       await refresh();
       break;
-    case 'schedule':
-      await schedulerLoop(refresh);
+    case 'scheduled-run':
+      await scheduledRun(refresh, checkSignedIn);
       break;
     case 'install-agent':
       await installLaunchAgent();
@@ -35,7 +36,7 @@ try {
       break;
     default:
       throw new Error(
-        'Usage: node src/cli.mjs <login|observe|check|run|schedule|install-agent>',
+        'Usage: node src/cli.mjs <login|observe|check|run|scheduled-run|install-agent>',
       );
   }
 } catch (error) {
