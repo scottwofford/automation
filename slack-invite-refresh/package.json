@@ -4,11 +4,9 @@
   "type": "module",
   "scripts": {
     "login": "node src/cli.mjs login",
-    "preflight": "node src/cli.mjs preflight",
     "observe": "node src/cli.mjs observe",
     "check": "node src/cli.mjs check",
     "run": "node src/cli.mjs run",
-    "schedule": "node src/cli.mjs schedule",
     "install-agent": "node src/cli.mjs install-agent",
     "test": "node --test"
   },

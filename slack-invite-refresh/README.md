@@ -6,7 +6,7 @@ Renews the public Seattle AI Safety Slack invitation one minute after Slack's 30
 
 - The Chromium profile lives at `~/.local/share/seattle-slack-invite-refresh/playwright-profile`, outside Git and with owner-only permissions.
 - Browser automation accepts only the `seattleaisafety` workspace.
-- Slack must renew the same `seattleaisafety` URL for another 20 to 31 days.
+- Slack must renew the same `seattleaisafety` URL for another 20 to 35 days.
 - The automation never deactivates the current link.
 - Logs contain fixed status codes, not cookies, page contents, or invite tokens.
 - Only one refresh can run at a time.
@@ -34,15 +34,13 @@ The renewal uses the existing GitHub CLI login to create a branch containing onl
 
 ## Schedule
 
-The launch agent does not run Chromium daily. It sleeps until one minute after the live invite's exact `expiresAt`, renews it once, then derives the next run from Slack's new expiry. If the Mac is asleep, it runs after the user session resumes. The six-hour GitHub monitor on the site repository remains the independent backstop.
+launchd starts the job every hour, and again when the Mac wakes. Each run asks Slack for the invite's real expiry. It opens Chromium only when the invite has expired; if the invite was renewed somewhere else, it publishes the new date without a browser. A failed run exits non-zero. The six-hour GitHub monitor on the site repository remains the independent backstop.
 
 Install the agent after Slack login:
 
 ```bash
 npm run install-agent
 ```
-
-The scheduler also runs a preflight three days before the invite expires (and every six hours after that until it passes): it starts the browser and confirms the dedicated profile is still signed in to Slack. A failure shows a macOS notification and a `PREFLIGHT_...` line in the event log while the invite still works. Run it by hand with `npm run preflight`.
 
 ## Manual checks
 

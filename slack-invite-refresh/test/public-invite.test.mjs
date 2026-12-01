@@ -35,7 +35,7 @@ test('rejects an inactive invite', () => {
   );
 });
 
-test('candidate must extend expiry and last between 20 and 31 days', () => {
+test('candidate must extend expiry and last between 20 and 35 days', () => {
   const now = new Date('2026-08-29T12:00:00Z');
   const current = { expiresAt: new Date('2026-09-01T12:00:00Z') };
   const candidate = {

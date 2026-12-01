@@ -8,7 +8,8 @@ export const publicConfigUrl = 'https://luthien.cc/slack/invite.json';
 export const slackAdminUrl = `https://${workspaceSlug}.slack.com/admin/invites`;
 export const renewAfterMilliseconds = 60_000;
 export const minimumCandidateDays = 20;
-export const maximumCandidateDays = 31;
+// 35, not 31: an invite renewed three days before it expires has about 33 days left.
+export const maximumCandidateDays = 35;
 
 export const dataDirectory = path.join(
   os.homedir(),

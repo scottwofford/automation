@@ -1,30 +1,19 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {
-  launchAgentPlist,
-  millisecondsUntilDue,
-  preflightIsDue,
-  preflightLeadMilliseconds,
-} from '../src/scheduler.mjs';
+import { launchAgentPlist, scheduledRun } from '../src/scheduler.mjs';
 
-test('scheduler waits until one minute after expiry', () => {
-  const now = new Date('2026-09-28T23:14:56Z');
-  const expiry = new Date('2026-09-28T23:14:56Z');
-  assert.equal(millisecondsUntilDue(expiry, now), 60_000);
-});
-
-test('launch agent stays alive without a daily interval', () => {
+test('launch agent runs hourly and does not stay alive between runs', () => {
   const plist = launchAgentPlist({
     nodePath: '/opt/homebrew/bin/node',
     cliPath: '/Users/example/automation/slack-invite-refresh/src/cli.mjs',
   });
-  assert.match(plist, /<key>KeepAlive<\/key>/);
-  assert.doesNotMatch(plist, /StartInterval|StartCalendarInterval/);
+  assert.match(plist, /<key>StartCalendarInterval<\/key>/);
+  assert.match(plist, /<string>scheduled-run<\/string>/);
+  assert.doesNotMatch(plist, /KeepAlive/);
 });
 
-test('preflight runs only inside the three days before renewal is due', () => {
-  assert.equal(preflightIsDue(preflightLeadMilliseconds + 1), false);
-  assert.equal(preflightIsDue(preflightLeadMilliseconds), true);
-  assert.equal(preflightIsDue(60_000), true);
-  assert.equal(preflightIsDue(0), false);
+test('a run with nothing to do succeeds quietly', async () => {
+  await scheduledRun(async () => {
+    throw new Error('RENEWAL_NOT_DUE');
+  });
 });

@@ -53,17 +53,6 @@ export async function recordEvent(code) {
   await fs.chmod(logFile, 0o600);
 }
 
-export async function notify(title, message) {
-  const { spawn } = await import('node:child_process');
-  const escapeAppleScript = (value) =>
-    value.replaceAll('\\', '\\\\').replaceAll('"', '\\"');
-  const script = `display notification "${escapeAppleScript(message)}" with title "${escapeAppleScript(title)}"`;
-  const child = spawn('/usr/bin/osascript', ['-e', script], {
-    stdio: 'ignore',
-  });
-  child.unref();
-}
-
 export function repositoryRoot() {
   return path.resolve(import.meta.dirname, '..');
 }

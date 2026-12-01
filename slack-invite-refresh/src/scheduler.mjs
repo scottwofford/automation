@@ -6,88 +6,32 @@ import {
   launchAgentLabel,
   profileDirectory,
 } from './config.mjs';
-import { readProductionConfig, renewalDueAt } from './public-invite.mjs';
-import { notify, preparePrivateDirectory, recordEvent, repositoryRoot } from './runtime.mjs';
+import { preparePrivateDirectory, recordEvent, repositoryRoot } from './runtime.mjs';
 
-const maximumSleepMilliseconds = 2_000_000_000;
-const retryMilliseconds = 6 * 60 * 60 * 1_000;
-const slowRetryMilliseconds = 24 * 60 * 60 * 1_000;
-// How long before the renewal is due the preflight starts. Slack only allows renewing
-// an invite after it has expired, so the renewal itself cannot move earlier; the
-// preflight is what buys time to fix a broken browser or a signed-out session.
-export const preflightLeadMilliseconds = 3 * 24 * 60 * 60 * 1_000;
-
-// True when the renewal is close enough that the preflight should run now.
-export function preflightIsDue(remainingMilliseconds) {
-  return remainingMilliseconds > 0 && remainingMilliseconds <= preflightLeadMilliseconds;
-}
-
-// Turn an error into the fixed, log-safe status code format the event log uses.
-function eventCode(error, fallback) {
-  return (error.message || fallback)
-    .toUpperCase()
-    .replace(/[^A-Z0-9]+/g, '_')
-    .replace(/^_+|_+$/g, '') || fallback;
-}
-
-export function millisecondsUntilDue(expiresAt, now = new Date()) {
-  return Math.max(0, renewalDueAt(expiresAt).getTime() - now.getTime());
-}
-
-function sleep(milliseconds) {
-  return new Promise((resolve) => setTimeout(resolve, milliseconds));
-}
-
-export async function schedulerLoop(runRefresh, runPreflight) {
-  let consecutiveFailures = 0;
-  for (;;) {
-    try {
-      const current = await readProductionConfig();
-      let remaining = millisecondsUntilDue(current.expiresAt);
-
-      // Becomes true once a preflight has passed for this invite, so it runs once per cycle.
-      let preflightPassed = !runPreflight;
-      while (remaining > 0) {
-        if (!preflightPassed && preflightIsDue(remaining)) {
-          try {
-            await runPreflight();
-            preflightPassed = true;
-            await recordEvent('PREFLIGHT_OK');
-          } catch (error) {
-            // Renewal would fail. Say so now, while the invite still works, and try again in six hours.
-            const code = `PREFLIGHT_${eventCode(error, 'FAILED')}`;
-            await recordEvent(code);
-            await notify(
-              'Slack invite renewal will fail',
-              `${code}. Fix before the invite expires: npm run login in slack-invite-refresh.`,
-            );
-          }
-        }
-        // Sleep until the preflight window opens, then in six-hour steps until it passes, then until due.
-        const untilPreflight = remaining - preflightLeadMilliseconds;
-        const nap = preflightPassed
-          ? remaining
-          : untilPreflight > 0
-            ? untilPreflight
-            : Math.min(remaining, retryMilliseconds);
-        await sleep(Math.min(nap, maximumSleepMilliseconds));
-        remaining = millisecondsUntilDue(current.expiresAt);
-      }
-
-      await runRefresh();
-      consecutiveFailures = 0;
-    } catch (error) {
-      consecutiveFailures += 1;
-      const code = eventCode(error, 'REFRESH_FAILED');
-      await recordEvent(code);
-      await notify(
-        'Slack invite refresh failed',
-        `${code}. The current invite was not deactivated.`,
-      );
-      await sleep(
-        consecutiveFailures <= 3 ? retryMilliseconds : slowRetryMilliseconds,
-      );
-    }
+// One scheduled pass. launchd starts this every hour (see the plist below), so nothing
+// here waits or sleeps: a timer inside a long-running process stops counting while the
+// Mac is asleep, which made the old version publish up to 4.6 days late.
+//
+// Each pass asks Slack for the invite's real expiry and then does one of three things:
+//   - nothing, when the invite is still good and the site already shows the right date;
+//   - publish the new date, when the invite was renewed somewhere else;
+//   - renew in the browser and publish, when the invite has expired.
+// A failure is written to the event log and thrown again, so the process exits non-zero
+// and the ordinary launchd health check (which reads exit codes) can see it.
+export async function scheduledRun(runRefresh) {
+  try {
+    await runRefresh();
+  } catch (error) {
+    if (error.message === 'RENEWAL_NOT_DUE') return;
+    // Event codes are capitals, digits and underscores only; cut long browser errors short.
+    const code =
+      (error.message || '')
+        .toUpperCase()
+        .replace(/[^A-Z0-9]+/g, '_')
+        .replace(/^_+|_+$/g, '')
+        .slice(0, 80) || 'REFRESH_FAILED';
+    await recordEvent(code);
+    throw error;
   }
 }
 
@@ -110,14 +54,14 @@ export function launchAgentPlist({ nodePath, cliPath }) {
   <array>
     <string>${xmlEscape(nodePath)}</string>
     <string>${xmlEscape(cliPath)}</string>
-    <string>schedule</string>
+    <string>scheduled-run</string>
   </array>
   <key>RunAtLoad</key>
   <true/>
-  <key>KeepAlive</key>
+  <key>StartCalendarInterval</key>
   <dict>
-    <key>SuccessfulExit</key>
-    <false/>
+    <key>Minute</key>
+    <integer>7</integer>
   </dict>
   <key>ProcessType</key>
   <string>Background</string>
