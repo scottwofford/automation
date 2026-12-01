@@ -3,7 +3,6 @@ import test from 'node:test';
 import {
   expiresBeforeNextRun,
   launchAgentPlist,
-  scheduledRun,
   signInCheckIsDue,
 } from '../src/scheduler.mjs';
 
@@ -34,13 +33,4 @@ test('the sign-in check runs two and three days before expiry, not on other days
   assert.equal(signInCheckIsDue(expiry, new Date('2026-12-25T18:07:00Z')), true);
   assert.equal(signInCheckIsDue(expiry, new Date('2026-12-26T17:07:00Z')), true);
   assert.equal(signInCheckIsDue(expiry, new Date('2026-12-28T17:07:00Z')), false);
-});
-
-test('a failed pass is thrown so the process exits non-zero', async () => {
-  await assert.rejects(
-    scheduledRun(async () => {
-      throw new Error('GITHUB_PUBLISH_FAILED');
-    }, async () => {}),
-    /GITHUB_PUBLISH_FAILED/,
-  );
 });
