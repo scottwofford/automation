@@ -2,6 +2,7 @@
 import { check, refresh } from './refresh.mjs';
 import { installLaunchAgent, scheduledRun } from './scheduler.mjs';
 import {
+  checkSignedIn,
   login,
   observeInviteControls,
 } from './slack-browser.mjs';
@@ -27,7 +28,7 @@ try {
       await refresh();
       break;
     case 'scheduled-run':
-      await scheduledRun(refresh);
+      await scheduledRun(refresh, checkSignedIn);
       break;
     case 'install-agent':
       await installLaunchAgent();

@@ -16,7 +16,7 @@ Renews the public Seattle AI Safety Slack invitation one minute after Slack's 30
 ```bash
 cd ~/build/automation/slack-invite-refresh
 npm ci
-npx playwright install chromium
+npm run install-browser
 npm run login
 ```
 
@@ -34,7 +34,13 @@ The renewal uses the existing GitHub CLI login to create a branch containing onl
 
 ## Schedule
 
-launchd starts the job once a day at 9:07am, or when the Mac next wakes if it slept through that. Each run asks Slack for the invite's real expiry. If the invite was renewed somewhere else, the run publishes the new date without a browser. On the day the invite runs out, the run stays open, opens Chromium a minute after expiry and renews it. A failed run exits non-zero and writes a line to `events.log`. The six-hour GitHub monitor on the site repository remains the independent backstop.
+launchd starts the job once a day at 9:07am, or when the Mac next wakes if it slept through that.
+
+- **Most days:** it asks Slack for the invite's real expiry. If the invite was extended somewhere else, it publishes the new date. No browser.
+- **Two and three days before expiry:** it also opens Chromium for a few seconds to confirm Slack is still signed in.
+- **The day the invite runs out:** the run stays open, opens Chromium a minute after expiry and renews.
+
+A failed run exits non-zero, writes a short code to `events.log` and the full error to `stderr.log`, both in `~/.local/share/seattle-slack-invite-refresh/`. The six-hour GitHub monitor on the site repository is the independent backstop, and the only alarm that reaches Scott while this Mac is off.
 
 Install the agent after Slack login:
 
@@ -59,11 +65,12 @@ Slack documents that invite links expire after 30 days and that workspace owners
 
 For Claude or Codex: fix it, then report what was broken and what you did. Do not ask Scott whether to look into it.
 
-1. Read the newest line of `~/.local/share/seattle-slack-invite-refresh/events.log`, then run `npm run check`. If it prints `PRODUCTION_INVITE_OK`, the public link works and only the job is broken.
+1. Read the last lines of `events.log` and `stderr.log` in `~/.local/share/seattle-slack-invite-refresh/`.
 2. Fix by cause:
-   - **`EXECUTABLE_DOESN_T_EXIST` (browser missing):** `npx playwright install chromium`.
-   - **`INVITE_LINKS_TAB_NOT_UNIQUE` or a sign-in page in `npm run observe` (Slack signed out):** only Scott can sign in. Give him this one command and nothing else to decide: `cd ~/build/automation/slack-invite-refresh && npm run login`. He closes Chromium when done.
-   - **Profile already in use:** a Chromium window from an earlier `npm run login` is still open. Quit it.
-   - **Anything else:** run `npm run run` in a terminal and read the error.
-3. Run `npm run run`. `REFRESH_COMPLETE` in the event log means the link is renewed and published. Nothing printed and no new log line means there was nothing to do.
-4. If the public link is dead and step 3 cannot run yet, say so first: that is the only part that is urgent.
+   - **`FETCH_FAILED`:** the network was down when the run started. Go to step 3.
+   - **`EXECUTABLE_DOESN_T_EXIST`:** the browser is missing. `npm run install-browser`.
+   - **`INVITE_LINKS_TAB_NOT_UNIQUE`:** Slack is signed out. Only Scott can sign in. Give him this one command and nothing to decide: `cd ~/build/automation/slack-invite-refresh && npm run login`. He closes Chromium when done.
+   - **`stderr.log` says the profile is already in use:** a Chromium window from an earlier `npm run login` is still open. Quit it.
+   - **Anything else:** the full error is in `stderr.log`.
+3. Confirm the fix with `npm run observe`: it opens the browser and prints the invite rows when Slack is signed in. Then `npm run scheduled-run`: exit code 0 means the job is healthy, and that also clears the alarm. On the day the invite expires that command waits for the expiry time, which is expected.
+4. If `npm run check` does not print `PRODUCTION_INVITE_OK`, the public link is dead or its published date is wrong. Say that first: it is the only urgent part.

@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import {
+  errorLogFile,
   launchAgentFile,
   launchAgentLabel,
   profileDirectory,
@@ -9,42 +10,85 @@ import {
 import { readProductionConfig, renewalDueAt } from './public-invite.mjs';
 import { preparePrivateDirectory, recordEvent, repositoryRoot } from './runtime.mjs';
 
-const oneDayMilliseconds = 24 * 60 * 60 * 1_000;
+const minute = 60_000;
+const oneDay = 24 * 60 * minute;
+
+// How long until the invite can be renewed (one minute after it expires). Negative once past.
+function untilDue(expiresAt, now = new Date()) {
+  return renewalDueAt(expiresAt).getTime() - now.getTime();
+}
 
 // True when the invite runs out before tomorrow's pass would start.
 export function expiresBeforeNextRun(expiresAt, now = new Date()) {
-  const remaining = renewalDueAt(expiresAt).getTime() - now.getTime();
-  return remaining > 0 && remaining <= oneDayMilliseconds;
+  const remaining = untilDue(expiresAt, now);
+  return remaining > 0 && remaining <= oneDay;
+}
+
+// True on the two mornings before the last one: close enough to expiry to be worth
+// opening the browser, early enough that Scott has time to sign back in.
+export function signInCheckIsDue(expiresAt, now = new Date()) {
+  const remaining = untilDue(expiresAt, now);
+  return remaining > oneDay && remaining <= 3 * oneDay;
+}
+
+function wait(milliseconds) {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds));
+}
+
+// Runs `attempt`. While it fails with one of the listed error messages, waits and tries
+// again, until `giveUpAfter` has passed. Any other error is thrown straight away.
+async function retryWhile(attempt, messages, every, giveUpAfter) {
+  const deadline = Date.now() + giveUpAfter;
+  for (;;) {
+    try {
+      return await attempt();
+    } catch (error) {
+      if (!messages.includes(error.message) || Date.now() >= deadline) throw error;
+      await wait(every);
+    }
+  }
 }
 
 // One scheduled pass. launchd starts this once a day (see the plist below), and again
 // after the Mac wakes if it slept through the start time.
 //
-// Each pass asks Slack for the invite's real expiry and then does one of three things:
-//   - nothing, when the invite is still good and the site already shows the right date;
-//   - publish the new date, when the invite was renewed somewhere else;
-//   - renew in the browser and publish, when the invite has expired.
+// Most days the pass asks Slack for the invite's real expiry and either does nothing or,
+// when the invite was extended somewhere else, publishes the new date.
 //
-// Slack only offers Renew after an invite has expired. So on the one day a month the
-// invite runs out, this pass stays open and renews a minute after expiry; without that
-// the link would stay dead until the next day's pass. It waits by re-reading the clock
-// every minute. One long timer is what the old version used, and a timer stops counting
-// while the Mac is asleep, which made it up to 4.6 days late.
+// Two and three days before expiry it also opens the browser to confirm Slack is still
+// signed in. Signing in is the one repair only Scott can do, so it has to be found early.
+//
+// Slack only offers Renew after an invite has expired. So on the day the invite runs out,
+// the pass stays open and renews a minute after expiry; without that the link would stay
+// dead until the next day's pass. It waits by re-reading the clock every minute. One long
+// timer is what the old version used, and a timer stops counting while the Mac is asleep,
+// which made it up to 4.6 days late.
 //
 // A failure is written to the event log and thrown again, so the process exits non-zero
 // and the launchd health check (which reads exit codes) can see it.
-export async function scheduledRun(runRefresh) {
+export async function scheduledRun(runRefresh, checkSignedIn) {
   try {
-    const current = await readProductionConfig();
+    // Right after the Mac wakes the network may not be up yet: allow ten minutes.
+    const current = await retryWhile(readProductionConfig, ['fetch failed'], minute, 10 * minute);
+
+    if (signInCheckIsDue(current.expiresAt)) await checkSignedIn();
+
     if (expiresBeforeNextRun(current.expiresAt)) {
-      while (new Date() < renewalDueAt(current.expiresAt)) {
-        await new Promise((resolve) => setTimeout(resolve, 60_000));
-      }
+      while (untilDue(current.expiresAt) > 0) await wait(minute);
     }
-    await runRefresh();
+
+    // Slack can take a moment to mark an invite expired; until it does, Renew is not
+    // offered. Try every five minutes for an hour before calling it a failure.
+    await retryWhile(
+      runRefresh,
+      ['CURRENT_INVITE_STILL_ACTIVE', 'CURRENT_INVITE_NOT_EXPIRED'],
+      5 * minute,
+      60 * minute,
+    );
   } catch (error) {
     if (error.message === 'RENEWAL_NOT_DUE') return;
     // Event codes are capitals, digits and underscores only; cut long browser errors short.
+    // The full error text goes to stderr.log (see the plist below).
     const code =
       (error.message || '')
         .toUpperCase()
@@ -86,6 +130,8 @@ export function launchAgentPlist({ nodePath, cliPath }) {
     <key>Minute</key>
     <integer>7</integer>
   </dict>
+  <key>StandardErrorPath</key>
+  <string>${xmlEscape(errorLogFile)}</string>
   <key>ProcessType</key>
   <string>Background</string>
 </dict>

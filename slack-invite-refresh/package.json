@@ -3,10 +3,12 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "install-browser": "PLAYWRIGHT_BROWSERS_PATH=$HOME/.local/share/seattle-slack-invite-refresh/browsers playwright install chromium",
     "login": "node src/cli.mjs login",
     "observe": "node src/cli.mjs observe",
     "check": "node src/cli.mjs check",
     "run": "node src/cli.mjs run",
+    "scheduled-run": "node src/cli.mjs scheduled-run",
     "install-agent": "node src/cli.mjs install-agent",
     "test": "node --test"
   },
