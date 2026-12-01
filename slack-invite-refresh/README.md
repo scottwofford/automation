@@ -34,7 +34,7 @@ The renewal uses the existing GitHub CLI login to create a branch containing onl
 
 ## Schedule
 
-launchd starts the job every hour, and again when the Mac wakes. Each run asks Slack for the invite's real expiry. It opens Chromium only when the invite has expired; if the invite was renewed somewhere else, it publishes the new date without a browser. A failed run exits non-zero. The six-hour GitHub monitor on the site repository remains the independent backstop.
+launchd starts the job once a day at 9:07am, or when the Mac next wakes if it slept through that. Each run asks Slack for the invite's real expiry. If the invite was renewed somewhere else, the run publishes the new date without a browser. On the day the invite runs out, the run stays open, opens Chromium a minute after expiry and renews it. A failed run exits non-zero and writes a line to `events.log`. The six-hour GitHub monitor on the site repository remains the independent backstop.
 
 Install the agent after Slack login:
 
@@ -54,3 +54,16 @@ Slack documents that invite links expire after 30 days and that workspace owners
 
 - [Invite new members to your workspace](https://slack.com/help/articles/201330256-Invite-new-members-to-your-workspace-Invite-new-members-to-your-workspace)
 - [Manage pending invitations and invite links](https://slack.com/help/articles/360060363633-Manage-pending-invitations-and-invite-links-for-your-workspace)
+
+## When a run fails
+
+For Claude or Codex: fix it, then report what was broken and what you did. Do not ask Scott whether to look into it.
+
+1. Read the newest line of `~/.local/share/seattle-slack-invite-refresh/events.log`, then run `npm run check`. If it prints `PRODUCTION_INVITE_OK`, the public link works and only the job is broken.
+2. Fix by cause:
+   - **`EXECUTABLE_DOESN_T_EXIST` (browser missing):** `npx playwright install chromium`.
+   - **`INVITE_LINKS_TAB_NOT_UNIQUE` or a sign-in page in `npm run observe` (Slack signed out):** only Scott can sign in. Give him this one command and nothing else to decide: `cd ~/build/automation/slack-invite-refresh && npm run login`. He closes Chromium when done.
+   - **Profile already in use:** a Chromium window from an earlier `npm run login` is still open. Quit it.
+   - **Anything else:** run `npm run run` in a terminal and read the error.
+3. Run `npm run run`. `REFRESH_COMPLETE` in the event log means the link is renewed and published. Nothing printed and no new log line means there was nothing to do.
+4. If the public link is dead and step 3 cannot run yet, say so first: that is the only part that is urgent.

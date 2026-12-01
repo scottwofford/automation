@@ -6,20 +6,41 @@ import {
   launchAgentLabel,
   profileDirectory,
 } from './config.mjs';
+import { readProductionConfig, renewalDueAt } from './public-invite.mjs';
 import { preparePrivateDirectory, recordEvent, repositoryRoot } from './runtime.mjs';
 
-// One scheduled pass. launchd starts this every hour (see the plist below), so nothing
-// here waits or sleeps: a timer inside a long-running process stops counting while the
-// Mac is asleep, which made the old version publish up to 4.6 days late.
+const oneDayMilliseconds = 24 * 60 * 60 * 1_000;
+
+// True when the invite runs out before tomorrow's pass would start.
+export function expiresBeforeNextRun(expiresAt, now = new Date()) {
+  const remaining = renewalDueAt(expiresAt).getTime() - now.getTime();
+  return remaining > 0 && remaining <= oneDayMilliseconds;
+}
+
+// One scheduled pass. launchd starts this once a day (see the plist below), and again
+// after the Mac wakes if it slept through the start time.
 //
 // Each pass asks Slack for the invite's real expiry and then does one of three things:
 //   - nothing, when the invite is still good and the site already shows the right date;
 //   - publish the new date, when the invite was renewed somewhere else;
 //   - renew in the browser and publish, when the invite has expired.
+//
+// Slack only offers Renew after an invite has expired. So on the one day a month the
+// invite runs out, this pass stays open and renews a minute after expiry; without that
+// the link would stay dead until the next day's pass. It waits by re-reading the clock
+// every minute. One long timer is what the old version used, and a timer stops counting
+// while the Mac is asleep, which made it up to 4.6 days late.
+//
 // A failure is written to the event log and thrown again, so the process exits non-zero
-// and the ordinary launchd health check (which reads exit codes) can see it.
+// and the launchd health check (which reads exit codes) can see it.
 export async function scheduledRun(runRefresh) {
   try {
+    const current = await readProductionConfig();
+    if (expiresBeforeNextRun(current.expiresAt)) {
+      while (new Date() < renewalDueAt(current.expiresAt)) {
+        await new Promise((resolve) => setTimeout(resolve, 60_000));
+      }
+    }
     await runRefresh();
   } catch (error) {
     if (error.message === 'RENEWAL_NOT_DUE') return;
@@ -60,6 +81,8 @@ export function launchAgentPlist({ nodePath, cliPath }) {
   <true/>
   <key>StartCalendarInterval</key>
   <dict>
+    <key>Hour</key>
+    <integer>9</integer>
     <key>Minute</key>
     <integer>7</integer>
   </dict>

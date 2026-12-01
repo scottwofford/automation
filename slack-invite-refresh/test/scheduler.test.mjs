@@ -1,19 +1,27 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { launchAgentPlist, scheduledRun } from '../src/scheduler.mjs';
+import {
+  expiresBeforeNextRun,
+  launchAgentPlist,
+} from '../src/scheduler.mjs';
 
-test('launch agent runs hourly and does not stay alive between runs', () => {
+test('launch agent runs once a day and does not stay alive between runs', () => {
   const plist = launchAgentPlist({
     nodePath: '/opt/homebrew/bin/node',
     cliPath: '/Users/example/automation/slack-invite-refresh/src/cli.mjs',
   });
   assert.match(plist, /<key>StartCalendarInterval<\/key>/);
+  assert.match(plist, /<key>Hour<\/key>/);
   assert.match(plist, /<string>scheduled-run<\/string>/);
   assert.doesNotMatch(plist, /KeepAlive/);
 });
 
-test('a run with nothing to do succeeds quietly', async () => {
-  await scheduledRun(async () => {
-    throw new Error('RENEWAL_NOT_DUE');
-  });
+test('the pass waits for expiry only on the day the invite runs out', () => {
+  const expiry = new Date('2026-12-28T17:43:08Z');
+  // Two days out: tomorrow's pass comes first, so do not wait.
+  assert.equal(expiresBeforeNextRun(expiry, new Date('2026-12-26T17:07:00Z')), false);
+  // The morning it expires: wait.
+  assert.equal(expiresBeforeNextRun(expiry, new Date('2026-12-28T17:07:00Z')), true);
+  // Already expired: renew now, no waiting.
+  assert.equal(expiresBeforeNextRun(expiry, new Date('2026-12-28T18:00:00Z')), false);
 });
