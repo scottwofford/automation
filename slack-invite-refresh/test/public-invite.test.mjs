@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  inspectInvite,
   assertSafeCandidate,
   parseSlackInviteHtml,
   renewalDueAt,
@@ -60,4 +61,17 @@ test('renewal is due one minute after expiry', () => {
     renewalDueAt(new Date('2026-09-28T23:14:56Z')).toISOString(),
     '2026-09-28T23:15:56.000Z',
   );
+});
+
+// Slack's "browser is not supported" page comes back as a 403. It must be
+// reported under its own name so nobody mistakes it for a dead invite.
+test('names a rejected browser version separately from other 403s', async () => {
+  const url =
+    'https://join.slack.com/t/seattleaisafety/shared_invite/zt-48dv2pa5d-PjAcGmOcWJEavoVfhIBMZA';
+  const reply = (body) => async () => new Response(body, { status: 403 });
+  await assert.rejects(
+    inspectInvite(url, reply("We're very sorry, but your browser is not supported!")),
+    /SLACK_BROWSER_VERSION_REJECTED/,
+  );
+  await assert.rejects(inspectInvite(url, reply('Forbidden')), /SLACK_HTTP_403/);
 });

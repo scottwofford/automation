@@ -9,6 +9,13 @@ import {
 
 const millisecondsPerDay = 86_400_000;
 
+// The browser we tell Slack we are when reading the public invite page.
+// Slack rejects old Chrome versions (138 and 142 were refused on 2026-12-19;
+// 146 and 150 were accepted), so raise the number when
+// SLACK_BROWSER_VERSION_REJECTED shows up in events.log.
+const browserIdentity =
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36';
+
 export function assertInviteUrl(url) {
   if (typeof url !== 'string' || !url.startsWith(invitePrefix)) {
     throw new Error('INVALID_WORKSPACE_INVITE_URL');
@@ -49,10 +56,19 @@ export async function inspectInvite(url, fetchImplementation = fetch) {
   const response = await fetchImplementation(url, {
     redirect: 'follow',
     headers: {
-      'user-agent':
-        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/138 Safari/537.36',
+      'user-agent': browserIdentity,
     },
   });
+  // Slack answers 403 with a "your browser is not supported" page once the
+  // Chrome version we claim gets too old. That is not a dead invite, so give
+  // it its own name: the fix is to raise the version in browserIdentity.
+  if (response.status === 403) {
+    const body = await response.text();
+    if (body.includes('browser is not supported')) {
+      throw new Error('SLACK_BROWSER_VERSION_REJECTED');
+    }
+    throw new Error('SLACK_HTTP_403');
+  }
   if (!response.ok) {
     throw new Error(`SLACK_HTTP_${response.status}`);
   }

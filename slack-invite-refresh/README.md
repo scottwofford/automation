@@ -68,6 +68,7 @@ For Claude or Codex: fix it, then report what was broken and what you did. Do no
 1. Read the last lines of `events.log` and `stderr.log` in `~/.local/share/seattle-slack-invite-refresh/`.
 2. Fix by cause:
    - **`FETCH_FAILED`:** the network was down when the run started. Go to step 3.
+   - **`SLACK_BROWSER_VERSION_REJECTED`:** Slack refused the Chrome version the check claims to be; the invite itself is not known to be dead. Raise the version in `browserIdentity` in `src/public-invite.mjs`, then go to step 3.
    - **`EXECUTABLE_DOESN_T_EXIST`:** the browser is missing. `npm run install-browser`.
    - **`INVITE_LINKS_TAB_NOT_UNIQUE`:** Slack is signed out. Only Scott can sign in. Give him this one command and nothing to decide: `cd ~/build/automation/slack-invite-refresh && npm run login`. He closes Chromium when done.
    - **`stderr.log` says the profile is already in use:** a Chromium window from an earlier `npm run login` is still open. Quit it.
