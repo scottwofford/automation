@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   inspectInvite,
   assertSafeCandidate,
+  findAdminCode,
   parseSlackInviteHtml,
   renewalDueAt,
 } from '../src/public-invite.mjs';
@@ -36,7 +37,7 @@ test('rejects an inactive invite', () => {
   );
 });
 
-test('candidate must extend expiry and last between 20 and 35 days', () => {
+test('candidate must extend expiry and last between 20 and 40 days', () => {
   const now = new Date('2026-08-29T12:00:00Z');
   const current = { expiresAt: new Date('2026-09-01T12:00:00Z') };
   const candidate = {
@@ -74,4 +75,59 @@ test('names a rejected browser version separately from other 403s', async () => 
     /SLACK_BROWSER_VERSION_REJECTED/,
   );
   await assert.rejects(inspectInvite(url, reply('Forbidden')), /SLACK_HTTP_403/);
+});
+
+test('accepts an invite extended early in Slack, 38 days out', () => {
+  // What happened on 2026-12-20: extended eight days before expiry.
+  const now = new Date('2026-12-21T06:03:14Z');
+  const current = { expiresAt: new Date('2026-12-28T17:43:08Z') };
+  const candidate = {
+    url: 'https://join.slack.com/t/seattleaisafety/shared_invite/zt-123456789-Abcdefghijklmnopqrstuv',
+    expiresAt: new Date('2027-01-28T06:03:02Z'),
+  };
+  assert.doesNotThrow(() => assertSafeCandidate(candidate, current, now));
+  const tooFar = { ...candidate, expiresAt: new Date('2027-02-05T06:03:02Z') };
+  assert.throws(
+    () => assertSafeCandidate(tooFar, current, now),
+    /CANDIDATE_EXPIRY_OUT_OF_RANGE/,
+  );
+});
+
+// A stand-in for Slack's public join page: each code maps to an expiry, or to an error.
+function fakeInspect(byCode) {
+  return async (url) => {
+    const answer = byCode[url.split('/').at(-1)];
+    if (!answer) throw new Error('SLACK_INVITE_INACTIVE');
+    return { url, expiresAt: new Date(answer) };
+  };
+}
+
+test('finds the admin row whose expiry equals the public invite, to the second', async () => {
+  const inspect = fakeInspect({
+    'zt-other': '2026-12-27T21:01:11Z',
+    'zt-ours': '2027-01-28T06:03:02Z',
+    'zt-close': '2027-01-28T06:03:03Z',
+  });
+  const code = await findAdminCode(
+    ['zt-expired', 'zt-other', 'zt-ours', 'zt-close'],
+    new Date('2027-01-28T06:03:02Z'),
+    inspect,
+  );
+  assert.equal(code, 'zt-ours');
+});
+
+test('refuses to guess when no admin row, or more than one, matches', async () => {
+  const expiry = new Date('2027-01-28T06:03:02Z');
+  await assert.rejects(
+    findAdminCode(['zt-a'], expiry, fakeInspect({ 'zt-a': '2026-12-27T21:01:11Z' })),
+    /ADMIN_CODE_NOT_FOUND/,
+  );
+  await assert.rejects(
+    findAdminCode(
+      ['zt-a', 'zt-b'],
+      expiry,
+      fakeInspect({ 'zt-a': expiry.toISOString(), 'zt-b': expiry.toISOString() }),
+    ),
+    /ADMIN_CODE_AMBIGUOUS/,
+  );
 });

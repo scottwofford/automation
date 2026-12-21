@@ -7,6 +7,7 @@
     "login": "node src/cli.mjs login",
     "observe": "node src/cli.mjs observe",
     "check": "node src/cli.mjs check",
+    "learn-admin-code": "node src/cli.mjs learn-admin-code",
     "run": "node src/cli.mjs run",
     "scheduled-run": "node src/cli.mjs scheduled-run",
     "install-agent": "node src/cli.mjs install-agent",

@@ -139,11 +139,32 @@ export async function checkSignedIn() {
   }
 }
 
-export async function createOrExtendInvite(current) {
+// Opens the admin page and returns the code of every invite link listed there.
+// Clicks nothing that changes Slack.
+export async function listInviteCodes() {
   const context = await launchProfile();
   try {
     const page = await openInviteLinks(context);
-    const token = current.url.split('/').at(-1);
+    const linkTexts = await page
+      .locator('tr a, [role="row"] a')
+      .allTextContents();
+    const codes = linkTexts
+      .map((text) => text.trim())
+      .filter((text) => /^zt-[a-z0-9]{9}-~?[A-Za-z0-9_]{22}$/.test(text));
+    return [...new Set(codes)];
+  } finally {
+    await context.close();
+  }
+}
+
+// `adminCode` is the code the admin page lists our invitation under, when the job has
+// learned it (see findAdminCode in public-invite.mjs). Without it, fall back to the code
+// in the public link, which is right until the first renewal.
+export async function createOrExtendInvite(current, adminCode) {
+  const context = await launchProfile();
+  try {
+    const page = await openInviteLinks(context);
+    const token = adminCode ?? current.url.split('/').at(-1);
     const matchingRows = page
       .locator('tr, [role="row"]')
       .filter({ hasText: token })
@@ -173,13 +194,11 @@ export async function createOrExtendInvite(current) {
       await confirm.click();
     }
 
-    const renewedRow = page
-      .locator('tr, [role="row"]')
-      .filter({ hasText: token });
-    await renewedRow.getByText('Deactivate', { exact: true }).waitFor({
-      state: 'visible',
-      timeout: 15_000,
-    });
+    // Renewing can give the row a new code, so do not wait for this code to show
+    // "Deactivate". Wait for this code to stop offering "Renew" instead: that is true
+    // whether the row kept its code or got a new one. The caller then confirms with
+    // Slack's public page that the public link is active again.
+    await matchingRows.first().waitFor({ state: 'detached', timeout: 15_000 });
     return { url: current.url };
   } finally {
     await context.close();

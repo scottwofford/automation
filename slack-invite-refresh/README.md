@@ -6,7 +6,8 @@ Renews the public Seattle AI Safety Slack invitation one minute after Slack's 30
 
 - The Chromium profile lives at `~/.local/share/seattle-slack-invite-refresh/playwright-profile`, outside Git and with owner-only permissions.
 - Browser automation accepts only the `seattleaisafety` workspace.
-- Slack must renew the same `seattleaisafety` URL for another 20 to 35 days.
+- Slack must renew the same `seattleaisafety` URL for another 20 to 40 days.
+- Slack's admin page can list the invitation under a different code than the public link (it does after any renewal). The job works out which row is ours while the invitation is still active, by matching expiry times to the second, and remembers that code in `state.json`.
 - The automation never deactivates the current link.
 - Logs contain fixed status codes, not cookies, page contents, or invite tokens.
 - Only one refresh can run at a time.
@@ -69,6 +70,8 @@ For Claude or Codex: fix it, then report what was broken and what you did. Do no
 2. Fix by cause:
    - **`FETCH_FAILED`:** the network was down when the run started. Go to step 3.
    - **`SLACK_BROWSER_VERSION_REJECTED`:** Slack refused the Chrome version the check claims to be; the invite itself is not known to be dead. Raise the version in `browserIdentity` in `src/public-invite.mjs`, then go to step 3.
+   - **`ADMIN_CODE_NOT_FOUND` or `ADMIN_CODE_AMBIGUOUS`:** the job could not tell which row on Slack's admin page is the public invitation. Run `npm run observe` and compare the rows with what `npm run check` reports. `ADMIN_CODE_NOT_LEARNED` in `events.log` is the same problem more than three days before expiry; the run still exits 0 and tries again the next day.
+   - **`CURRENT_INVITE_RENEW_TARGET_NOT_UNIQUE`:** on renewal day the job did not find exactly one expired row for the remembered code. If `state.json` has no `adminCode`, the Mac was off on every day the code could have been learned; renew by hand in Slack, and the job publishes the new date on its next pass.
    - **`EXECUTABLE_DOESN_T_EXIST`:** the browser is missing. `npm run install-browser`.
    - **`INVITE_LINKS_TAB_NOT_UNIQUE`:** Slack is signed out. Only Scott can sign in. Give him this one command and nothing to decide: `cd ~/build/automation/slack-invite-refresh && npm run login`. He closes Chromium when done.
    - **`stderr.log` says the profile is already in use:** a Chromium window from an earlier `npm run login` is still open. Quit it.

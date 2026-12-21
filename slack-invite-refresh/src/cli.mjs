@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { check, refresh } from './refresh.mjs';
+import { check, learnAdminCode, refresh } from './refresh.mjs';
 import { installLaunchAgent, scheduledRun } from './scheduler.mjs';
 import {
   checkSignedIn,
@@ -24,11 +24,17 @@ try {
       );
       break;
     }
+    case 'learn-admin-code': {
+      // Prints only whether a code is known, not the code.
+      const code = await learnAdminCode();
+      process.stdout.write(code ? 'ADMIN_CODE_KNOWN\n' : 'INVITE_EXPIRED_NOTHING_LEARNED\n');
+      break;
+    }
     case 'run':
       await refresh();
       break;
     case 'scheduled-run':
-      await scheduledRun(refresh, checkSignedIn);
+      await scheduledRun(refresh, checkSignedIn, learnAdminCode);
       break;
     case 'install-agent':
       await installLaunchAgent();
@@ -36,7 +42,7 @@ try {
       break;
     default:
       throw new Error(
-        'Usage: node src/cli.mjs <login|observe|check|run|scheduled-run|install-agent>',
+        'Usage: node src/cli.mjs <login|observe|check|learn-admin-code|run|scheduled-run|install-agent>',
       );
   }
 } catch (error) {

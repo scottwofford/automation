@@ -8,9 +8,10 @@ export const publicConfigUrl = 'https://luthien.cc/slack/invite.json';
 export const slackAdminUrl = `https://${workspaceSlug}.slack.com/admin/invites`;
 export const renewAfterMilliseconds = 60_000;
 export const minimumCandidateDays = 20;
-// 35, not 31: in Sep and Oct 2026 the invite was extended in Slack two to three days
-// before it expired, which left about 33 days on it when this job next looked.
-export const maximumCandidateDays = 35;
+// 40, not 31: "Extend Expiration" in Slack adds time to an invite that has not run out
+// yet. On 2026-12-20 Scott had it extended eight days early, which left 38 days on it,
+// and the old limit of 35 made this job refuse to publish the new date.
+export const maximumCandidateDays = 40;
 
 export const dataDirectory = path.join(
   os.homedir(),

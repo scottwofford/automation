@@ -66,12 +66,25 @@ async function retryWhile(attempt, messages, every, giveUpAfter) {
 //
 // A failure is written to the event log and thrown again, so the process exits non-zero
 // and the launchd health check (which reads exit codes) can see it.
-export async function scheduledRun(runRefresh, checkSignedIn) {
+export async function scheduledRun(runRefresh, checkSignedIn, learnAdminCode) {
   try {
     // Right after the Mac wakes the network may not be up yet: allow ten minutes.
     const current = await retryWhile(readProductionConfig, ['fetch failed'], minute, 10 * minute);
 
     if (signInCheckIsDue(current.expiresAt)) await checkSignedIn();
+
+    // Renewal needs to know which row on Slack's admin page is ours, and that can only
+    // be worked out while the invite is still active. Far from expiry a failure here is
+    // logged and the pass carries on (it will try again tomorrow). In the last three
+    // days it fails the pass, so it is seen while there is still time to fix it.
+    if (learnAdminCode) {
+      try {
+        await learnAdminCode();
+      } catch (error) {
+        if (untilDue(current.expiresAt) <= 3 * oneDay) throw error;
+        await recordEvent('ADMIN_CODE_NOT_LEARNED');
+      }
+    }
 
     if (expiresBeforeNextRun(current.expiresAt)) {
       while (untilDue(current.expiresAt) > 0) await wait(minute);
