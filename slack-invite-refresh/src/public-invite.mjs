@@ -125,3 +125,27 @@ export function assertSafeCandidate(candidate, current, now = new Date()) {
 export function renewalDueAt(expiresAt) {
   return new Date(expiresAt.getTime() + renewAfterMilliseconds);
 }
+
+// Slack's admin page does not always list our invitation under the code in the public
+// link. When an invitation is renewed after it expired, the admin page shows it under a
+// new code, while the old public link keeps working (seen after the 2026-11-28 renewal).
+// So the code on the public page cannot be used to find the row to click.
+//
+// What the two codes do share is the expiry time, to the second. Given the codes listed
+// on the admin page, this asks Slack's public join page about each one and returns the
+// code whose expiry equals our invitation's. Codes that are expired or unreadable are
+// skipped. Only works while our invitation is still active.
+export async function findAdminCode(codes, liveExpiresAt, inspect = inspectInvite) {
+  const matches = [];
+  for (const code of codes) {
+    try {
+      const { expiresAt } = await inspect(`${invitePrefix}${code}`);
+      if (expiresAt.getTime() === liveExpiresAt.getTime()) matches.push(code);
+    } catch {
+      // Not an active Seattle AI Safety invite: cannot be ours.
+    }
+  }
+  if (matches.length === 0) throw new Error('ADMIN_CODE_NOT_FOUND');
+  if (matches.length > 1) throw new Error('ADMIN_CODE_AMBIGUOUS');
+  return matches[0];
+}
